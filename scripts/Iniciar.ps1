@@ -23,6 +23,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'No se pudieron iniciar los contenedores' }
     docker compose ps
     Write-Host 'Aplicacion lista. Abra http://localhost:5080 (o APP_PORT de su .env).'
+    Write-Host 'Ingrese en la web la clave API_KEY_ADMIN de .env (campo Clave API).'
+    Get-Content -LiteralPath (Join-Path $projectRoot '.env') | Where-Object { $_ -match '^API_KEY_' } | ForEach-Object { Write-Host "  $_" }
 } finally {
     Set-Location -LiteralPath $projectRoot
     $resolvedBuild = [System.IO.Path]::GetFullPath($buildRoot)

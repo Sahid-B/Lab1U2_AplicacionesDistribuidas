@@ -1,0 +1,28 @@
+CLIENTE 1 mantiene bloqueo y luego confirma
+BEGIN
+ account_id | balance  
+------------+----------
+          1 | 67717.00
+(1 row)
+
+ pg_sleep 
+----------
+ 
+(1 row)
+
+COMMIT
+
+CLIENTE 2 durante bloqueo
+SET
+BEGIN
+ERROR:  canceling statement due to lock timeout
+CONTEXT:  while locking tuple (1,7) in relation "account"
+
+CLIENTE 2 despues de liberar bloqueo
+BEGIN
+ account_id 
+------------
+          1
+(1 row)
+
+COMMIT

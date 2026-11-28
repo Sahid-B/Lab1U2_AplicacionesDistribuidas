@@ -1,0 +1,35 @@
+[
+  {
+    "paso": "Fallo 1",
+    "http": 503,
+    "estado": "CLOSED"
+  },
+  {
+    "paso": "Fallo 2",
+    "http": 503,
+    "estado": "CLOSED"
+  },
+  {
+    "paso": "Fallo 3",
+    "http": 503,
+    "estado": "OPEN"
+  },
+  {
+    "paso": "Cuarta solicitud bloqueada",
+    "http": 503,
+    "llamadas_antes": 20,
+    "llamadas_despues": 20,
+    "error": "Circuit Breaker OPEN: no se envio ninguna solicitud al proveedor; espere 10 segundos"
+  },
+  {
+    "paso": "Recuperacion",
+    "http": 200,
+    "transferencia": 1280,
+    "estado": "CLOSED",
+    "historial": [
+      "21:48:50 CLOSED -> OPEN",
+      "21:49:13 OPEN -> HALF-OPEN",
+      "21:49:13 HALF-OPEN -> CLOSED"
+    ]
+  }
+]

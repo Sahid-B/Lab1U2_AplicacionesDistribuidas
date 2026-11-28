@@ -1,6 +1,10 @@
 param([string]$BaseUrl = 'http://localhost:5080')
 $ErrorActionPreference = 'Stop'
-$headers = @{ 'X-Operator' = 'Prueba automatizada' }
+# Laboratorio de errores: la API exige X-Api-Key. Se usa la clave del Administrador de .env.
+$envFile = Join-Path (Split-Path $PSScriptRoot -Parent) '.env'
+$adminKey = (Get-Content -LiteralPath $envFile | Where-Object { $_ -match '^API_KEY_ADMIN=' } | Select-Object -First 1) -replace '^API_KEY_ADMIN=', ''
+if (-not $adminKey) { throw 'No existe API_KEY_ADMIN en .env. Ejecute scripts/Preparar.ps1' }
+$headers = @{ 'X-Operator' = 'Prueba automatizada'; 'X-Api-Key' = $adminKey.Trim() }
 function Api([string]$Path, [string]$Method = 'GET', $Body = $null) {
     $argsApi = @{ Uri = "$BaseUrl/api/$Path"; Method = $Method; Headers = $headers; ContentType = 'application/json' }
     if ($null -ne $Body) { $argsApi.Body = ConvertTo-Json $Body -Depth 8 }
@@ -10,7 +14,16 @@ function Api([string]$Path, [string]$Method = 'GET', $Body = $null) {
 function Assert($Condition, [string]$Message) { if (-not $Condition) { throw "FALLO: $Message" }; Write-Host "OK: $Message" }
 function ExpectFailure([scriptblock]$Action, [string]$Pattern) {
     try { & $Action | Out-Null } catch {
-        if ($_.ErrorDetails.Message -match $Pattern -or $_.Exception.Message -match $Pattern) { return }
+        $detail = "$($_.ErrorDetails.Message)"
+        # Windows PowerShell 5.1 a veces no llena ErrorDetails: leer el cuerpo de la respuesta.
+        if (-not $detail -and $_.Exception.Response) {
+            try {
+                $stream = $_.Exception.Response.GetResponseStream()
+                if ($stream.CanSeek) { $stream.Position = 0 }
+                $detail = (New-Object System.IO.StreamReader($stream)).ReadToEnd()
+            } catch { }
+        }
+        if ($detail -match $Pattern -or $_.Exception.Message -match $Pattern) { return }
         throw
     }
     throw "Se esperaba un error: $Pattern"
@@ -44,7 +57,7 @@ Assert (((Api 'dashboard')[0]).transactions -eq $beforeStats.transactions) 'Atom
 $request.simulateError = $false
 $transfer = Api 'transfers' 'POST' $request
 Assert ($transfer.status -eq 'COMMIT' -and $transfer.observers.Count -eq 2) 'COMMIT y dos observadores'
-$savedHeaders = $headers; $headers = @{}
+$savedHeaders = $headers; $headers = @{ 'X-Api-Key' = $adminKey.Trim() }
 ExpectFailure { Api 'transfers' 'POST' $request } 'operador'
 $headers = $savedHeaders
 Write-Host 'OK: Proxy exige identificar operador'

@@ -1,0 +1,94 @@
+{
+  "rechazos": [
+    {
+      "prueba": "Proxy sin operador",
+      "http": 400,
+      "respuesta": {
+        "error": "Identifique al operador (1 a 80 caracteres)"
+      },
+      "saldos_sin_cambio": true,
+      "movimientos_sin_cambio": true
+    },
+    {
+      "prueba": "Monto negativo",
+      "http": 400,
+      "respuesta": {
+        "error": "El monto debe ser positivo y tener como maximo dos decimales"
+      },
+      "saldos_sin_cambio": true,
+      "movimientos_sin_cambio": true
+    },
+    {
+      "prueba": "Mas de dos decimales",
+      "http": 400,
+      "respuesta": {
+        "error": "El monto debe ser positivo y tener como maximo dos decimales"
+      },
+      "saldos_sin_cambio": true,
+      "movimientos_sin_cambio": true
+    },
+    {
+      "prueba": "Misma cuenta",
+      "http": 400,
+      "respuesta": {
+        "error": "Seleccione dos cuentas diferentes"
+      },
+      "saldos_sin_cambio": true,
+      "movimientos_sin_cambio": true
+    },
+    {
+      "prueba": "Cuenta inexistente",
+      "http": 400,
+      "respuesta": {
+        "error": "Ambas cuentas deben existir y estar activas"
+      },
+      "saldos_sin_cambio": true,
+      "movimientos_sin_cambio": true
+    },
+    {
+      "prueba": "Saldo insuficiente",
+      "http": 400,
+      "respuesta": {
+        "error": "Saldo insuficiente; operacion revertida"
+      },
+      "saldos_sin_cambio": true,
+      "movimientos_sin_cambio": true
+    },
+    {
+      "prueba": "Fallo despues del debito",
+      "http": 400,
+      "respuesta": {
+        "error": "ERROR SIMULADO despues del debito: ROLLBACK ejecutado"
+      },
+      "saldos_sin_cambio": true,
+      "movimientos_sin_cambio": true
+    }
+  ],
+  "crud": [
+    {
+      "paso": "Crear",
+      "http": 201,
+      "id": 107
+    },
+    {
+      "paso": "Editar y consultar",
+      "http": 200,
+      "registro": {
+        "customer_id": 107,
+        "first_name": "Evidencia",
+        "last_name": "Ampliada",
+        "email": "ampliada-editada-107@example.com",
+        "city": "Guayaquil",
+        "is_deleted": false
+      }
+    },
+    {
+      "paso": "Eliminar logicamente",
+      "http": 200,
+      "respuesta": {
+        "message": "Cliente eliminado logicamente; historial conservado"
+      },
+      "ausente_en_listado": true
+    }
+  ]
+}

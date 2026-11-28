@@ -1,16 +1,18 @@
 namespace BankingApp.Domain;
 
 public record CustomerInput(string FirstName, string LastName, string Email, string City);
-public record TransferRequest(int FromAccountId, int ToAccountId, decimal Amount, bool SimulateError = false);
+// SimulateError: excepcion inesperada despues del debito. SimulateConstraintViolation: violacion de FK despues del debito.
+public record TransferRequest(int FromAccountId, int ToAccountId, decimal Amount, bool SimulateError = false,
+    bool SimulateConstraintViolation = false);
 public record TransferResult(long TransactionId, string Status, IReadOnlyList<string> Observers);
 public record TransferEvent(long TransactionId, int FromAccountId, int ToAccountId, decimal Amount);
-public sealed class BusinessException(string message) : Exception(message);
-public sealed class DependencyException(string message) : Exception(message);
+// Las excepciones con significado estan en Errors/AppExceptions.cs.
 
 // ================ Aqui se aplico SOLID I: contratos pequenos para responsabilidades distintas ================
 public interface ICustomerRepository
 {
     Task<object> ListAsync();
+    Task<object> GetAsync(int id);
     Task<int> CreateAsync(CustomerInput input);
     Task UpdateAsync(int id, CustomerInput input);
     Task DeleteAsync(int id);
@@ -18,6 +20,7 @@ public interface ICustomerRepository
 public interface IBankQueries
 {
     Task<object> AccountsAsync();
+    Task<object> AccountAsync(int id);
     Task<object> TransactionsAsync();
     Task<object> LoansAsync();
     Task<object> DashboardAsync();

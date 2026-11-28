@@ -4,3 +4,9 @@
 .env
 TestResults/
 *.log
+
+*.zip
+*.tmp
+ziDaG0v6
+tests/resultado-docker.txt
+.vscode/

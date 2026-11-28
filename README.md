@@ -1,4 +1,4 @@
-# Banking U2 — Consistencia transaccional
+# Banking U2 — Consistencia transaccional + Gestion de errores en servicios
 
 Aplicacion web .NET 10 / ASP.NET Core, Npgsql 10.0.3 y PostgreSQL 18.
 Estudiante: Rommel Sahid Bosquez Felix. Dominio asignado: Banking System.
@@ -24,16 +24,176 @@ sin tildes para evitar un fallo gRPC de Docker BuildKit en Windows con la ruta
 `Aplicación`. El codigo queda en la carpeta original. Finalmente ejecuta
 `docker compose up -d --no-build`. Para reconstruir tras editar, repetir Iniciar.ps1.
 En una ruta sin tildes tambien puede usarse Preparar.ps1 y `docker compose up --build -d`.
-La aplicacion no requiere login: el campo Operador identifica al actor de demostracion
-y el Proxy valida su presencia; no representa autenticacion de produccion.
+Desde el laboratorio de gestion de errores la API exige una **clave API** (cabecera `X-Api-Key`).
+`Iniciar.ps1` muestra las tres claves de `.env`; copie `API_KEY_ADMIN` en el campo *Clave API*
+de la web. El campo Operador sigue identificando al actor para el Proxy (cabecera `X-Operator`).
 El proveedor simulado solo autoriza, no realiza pagos ni efectos monetarios externos.
 
-El script Preparar genera `.env` con contrasena aleatoria y puertos.
-Variables: POSTGRES_PASSWORD (obligatoria), POSTGRES_PORT (55432), APP_PORT (5080).
+El script Preparar genera `.env` con contrasena aleatoria, puertos y claves API aleatorias.
+Variables: POSTGRES_PASSWORD (obligatoria), POSTGRES_PORT (55432), APP_PORT (5080),
+API_KEY_ADMIN, API_KEY_OPERADOR, API_KEY_AUDITOR (obligatorias; si un `.env` antiguo no las
+tiene, Preparar.ps1 las agrega sin tocar la contrasena existente).
 No subir `.env` al repositorio ni incluirlo en el ZIP. Cada PC puede generar el suyo.
 Si algun puerto esta ocupado, cambiarlo en `.env` y ejecutar de nuevo Compose.
 Los datos SQL se cargan automaticamente solo al crear un volumen vacio.
 No ejecutar el SQL MySQL de `original/` en PostgreSQL.
+
+## Laboratorio: gestion de errores en servicios
+
+Continuacion del taller anterior sobre la misma aplicacion, base de datos y tecnologia.
+
+### Arquitectura de gestion de errores
+
+```
+Solicitud HTTP
+  -> RequestIdMiddleware        genera/propaga X-Request-Id y abre un scope de log con requestId
+  -> UseExceptionHandler        GlobalExceptionHandler (IExceptionHandler): UNICO punto de captura
+  -> UseStatusCodePages         404 de ruta / 405 / 415 vacios -> formato uniforme
+  -> UseAuthentication          ApiKeyAuthenticationHandler: 401 (falta o clave invalida)
+  -> UseRateLimiter             429 con Retry-After (global y politica "transferencias")
+  -> UseAuthorization           politicas por rol: 403
+  -> Endpoint                   InputValidator (400) -> servicio -> Adapter/CircuitBreaker -> repositorio
+```
+
+Los endpoints y servicios **no tienen try/catch repetidos**: lanzan excepciones con significado
+(`Errors/AppExceptions.cs`) y `ExceptionClassifier` las convierte en el codigo HTTP correcto.
+Solo lo verdaderamente inesperado termina en 500, con un mensaje generico.
+
+| Excepcion / origen | HTTP | code |
+|---|---|---|
+| ValidationException (InputValidator, Proxy) | 400 | VALIDATION_ERROR (+ `errors` por campo) |
+| BadHttpRequestException (JSON mal formado) | 400 | MALFORMED_REQUEST |
+| Sin X-Api-Key / clave invalida | 401 | AUTHENTICATION_REQUIRED / INVALID_CREDENTIALS |
+| Rol sin permiso | 403 | FORBIDDEN |
+| NotFoundException / ruta inexistente | 404 | CUSTOMER_NOT_FOUND, ACCOUNT_NOT_FOUND, ROUTE_NOT_FOUND |
+| BusinessConflictException | 409 | INSUFFICIENT_FUNDS, ACCOUNT_NOT_ACTIVE, DUPLICATE_EMAIL |
+| PostgreSQL 23505 / 23503 / 23514 / 40001-40P01 | 409 | DUPLICATE_RESOURCE, REFERENCE_CONFLICT, CONSTRAINT_CONFLICT, CONCURRENCY_CONFLICT |
+| Limite superado | 429 | RATE_LIMIT_EXCEEDED (+ Retry-After) |
+| Error de programacion | 500 | INTERNAL_ERROR |
+| Excepcion inesperada dentro de una transaccion | 500 | TRANSACTION_ROLLED_BACK |
+| Proveedor: HTTP de error o contenido invalido | 502 | PROVIDER_BAD_RESPONSE |
+| Proveedor caido / 503, circuito abierto | 503 | PROVIDER_UNAVAILABLE, CIRCUIT_OPEN (+ Retry-After) |
+| PostgreSQL no disponible (NpgsqlException) | 503 | DATABASE_UNAVAILABLE |
+| Proveedor sin respuesta en 3 s | 504 | PROVIDER_TIMEOUT |
+
+Formato uniforme (lo unico que recibe el cliente):
+
+```json
+{ "status": 409, "code": "INSUFFICIENT_FUNDS", "message": "Saldo insuficiente en la cuenta de origen; la transferencia fue rechazada.",
+  "requestId": "req-3f9a1c0b7d2e4a11", "timestamp": "2026-11-25T15:04:05Z", "path": "/api/transfers" }
+```
+
+El detalle tecnico (SqlState, restriccion, excepcion, stack trace de los 500) solo va al log,
+en una linea con el mismo requestId:
+
+```powershell
+docker compose logs app | Select-String req-3f9a1c0b7d2e4a11
+```
+
+### Roles y claves (cabecera X-Api-Key)
+
+| Rol | Variable .env | Puede |
+|---|---|---|
+| Administrador | API_KEY_ADMIN | Todo: eliminar clientes, modos del proveedor, demos |
+| Operador | API_KEY_OPERADOR | Consultar, crear/editar clientes, transferir |
+| Auditor | API_KEY_AUDITOR | Solo consultar (GET) |
+
+`/health` y la interfaz web estatica no requieren clave.
+
+### Simulacion del proveedor externo
+
+`POST /api/provider/mode/{modo}` (Administrador) o el selector del Laboratorio en la web:
+
+| Modo | Proveedor responde | La aplicacion responde |
+|---|---|---|
+| ok | 200 `{accepted, reference}` | 200 COMMIT |
+| invalid | 200 con HTML (no JSON) | 502 PROVIDER_BAD_RESPONSE |
+| error | 500 | 502 PROVIDER_BAD_RESPONSE |
+| fail | 503 | 503 PROVIDER_UNAVAILABLE |
+| slow | despues de 6 s (timeout de la app: 3 s) | 504 PROVIDER_TIMEOUT |
+
+Cada 502/503/504 cuenta como fallo del Circuit Breaker; al tercero se abre y las siguientes
+solicitudes reciben 503 CIRCUIT_OPEN **sin llamar al proveedor**. `POST /api/circuit/reset` lo cierra.
+Tambien puede detenerse el contenedor del proveedor (`docker compose stop external-service`) -> 503.
+
+### Ejecutar la matriz de pruebas del laboratorio
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tests\ProbarErrores.ps1
+# Incluye la Prueba 4 (detiene y vuelve a iniciar PostgreSQL):
+powershell -ExecutionPolicy Bypass -File .\tests\ProbarErrores.ps1 -IncluirBaseDatos
+```
+
+Genera en `tests/evidencias/`: `resultado-errores.json` (respuestas completas),
+`matriz-evidencias.csv` (tabla para el informe) y `logs-por-requestId.txt` (respuesta <-> log).
+Cada escenario verifica tambien que la respuesta no contenga trazas, SQL, credenciales ni rutas.
+
+| Prueba | Como se provoca | Resultado esperado |
+|---|---|---|
+| 400 | Cliente con nombre vacio y correo invalido; JSON mal formado; monto con 3 decimales | VALIDATION_ERROR con campos / MALFORMED_REQUEST |
+| 401 | GET /api/accounts sin X-Api-Key o con clave falsa | AUTHENTICATION_REQUIRED / INVALID_CREDENTIALS |
+| 403 | Auditor transfiere; Operador elimina cliente | FORBIDDEN |
+| 404 | GET /api/customers/999999; transferencia a cuenta 999999 | CUSTOMER_NOT_FOUND / ACCOUNT_NOT_FOUND |
+| 409 | Transferir sin saldo; cuenta Frozen | INSUFFICIENT_FUNDS / ACCOUNT_NOT_ACTIVE |
+| 429 | Mas de 10 transferencias en 10 s con la misma clave | RATE_LIMIT_EXCEEDED + Retry-After |
+| 500 | GET /api/demo/unexpected-error (NullReferenceException real) | INTERNAL_ERROR sin detalles |
+| 502 | Proveedor en modo invalid o error | PROVIDER_BAD_RESPONSE |
+| 503 | Proveedor en modo fail; luego circuito abierto | PROVIDER_UNAVAILABLE / CIRCUIT_OPEN |
+| 504 | Proveedor en modo slow | PROVIDER_TIMEOUT |
+| PG-1 | Registrar dos veces el mismo correo | 409 DUPLICATE_EMAIL (23505 solo en log) |
+| PG-2 | Transferencia con `simulateError: true` (fallo tras el debito) | 500 TRANSACTION_ROLLED_BACK; saldos y movimientos iguales |
+| PG-2b | `simulateConstraintViolation: true` (FK invalida tras debito y credito) | 409 REFERENCE_CONFLICT; saldos iguales |
+| PG-3 | Dos transferencias simultaneas de 15 desde un saldo de 20 | una 200 y otra 409 INSUFFICIENT_FUNDS; saldo final 5 |
+| PG-4 | `docker compose stop postgres` y consultar | 503 DATABASE_UNAVAILABLE; luego `docker compose start postgres` |
+
+### Ejecutar cada escenario de forma independiente
+
+Cada caso prepara sus propias cuentas de prueba, envia la solicitud HTTP real, muestra la respuesta
+uniforme y busca en `docker compose logs app` la linea con el mismo requestId (util para la revision practica).
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tests\PruebaIndividual.ps1 -Caso 409
+# Casos: 400 401 403 404 409 429 500 502 503 504 circuito pg1 pg2 pg3 pg4
+```
+
+En Antigravity / VS Code tambien estan como tareas: **Terminal > Run Task > `Lab: prueba <caso>`**
+(`.vscode/tasks.json`), junto con `Lab: levantar contenedores` y `Lab: estado docker`.
+
+Prueba 4 manual:
+
+```powershell
+docker compose stop postgres
+# En la web o con la API: cualquier consulta responde 503 DATABASE_UNAVAILABLE
+docker compose logs --tail 20 app      # NpgsqlException con detalle tecnico y requestId
+docker compose start postgres          # /health vuelve a responder 200
+```
+
+Verificar el estado de PostgreSQL despues de un ROLLBACK:
+
+```powershell
+docker compose exec postgres psql -U banking -d banking_system -c "SELECT account_id, balance FROM account WHERE account_id IN (1,2);"
+docker compose exec postgres psql -U banking -d banking_system -c "SELECT count(*) FROM bank_transaction;"
+```
+
+### Archivos nuevos o modificados
+
+| Archivo | Contenido |
+|---|---|
+| src/BankingApp/Errors/AppExceptions.cs | Excepciones propias con status, code, mensaje seguro y detalle tecnico |
+| src/BankingApp/Errors/ExceptionClassifier.cs | Mapeo excepcion -> HTTP, incluida la traduccion de SqlState de PostgreSQL |
+| src/BankingApp/Errors/GlobalExceptionHandler.cs | Manejador global (IExceptionHandler) y registro de fallos |
+| src/BankingApp/Errors/RequestIdMiddleware.cs | requestId en cabecera, cuerpo y scope de logs |
+| src/BankingApp/Errors/ErrorResponse.cs | Formato uniforme y paginas de estado (404/405/415) |
+| src/BankingApp/Security/ApiKeyAuthentication.cs | Autenticacion por clave API y roles (401/403) |
+| src/BankingApp/Validation/InputValidator.cs | Obligatorios, tipos, rangos y formatos (400) |
+| src/BankingApp/Data/BankRepository.cs | 404/409 de negocio, ROLLBACK seguro, reintento ante deadlock, fallos simulados |
+| src/BankingApp/Services/ExternalIntegration.cs | Adapter traduce fallos a 502/503/504; Circuit Breaker conserva el tipo |
+| src/BankingApp/Program.cs | Pipeline, politicas, limitador y endpoints nuevos |
+| src/BankingApp/appsettings.json | Logs con fecha y scopes, tiempos de espera, limites |
+| src/ExternalService/Program.cs | Modos ok/fail/error/invalid/slow |
+| tests/ProbarErrores.ps1 | Matriz automatizada y evidencias |
+| tests/PruebaIndividual.ps1 | Ejecucion independiente de cada escenario con su log por requestId |
+| .vscode/tasks.json | Tareas del IDE para levantar Docker y ejecutar cada prueba |
 
 ## Pantallas
 
@@ -41,7 +201,8 @@ No ejecutar el SQL MySQL de `original/` en PostgreSQL.
 - Clientes: listar, buscar, crear, editar y eliminar logicamente.
 - Cuentas: relaciones, estado y saldo; se dispone de 100 cuentas iniciales.
 - Transferencias: seleccionar cuentas activas, monto y error simulado opcional.
-- Laboratorio: prueba concurrente, control del proveedor e historial Circuit Breaker.
+- Laboratorio: prueba concurrente, modos de fallo del proveedor, historial Circuit Breaker y
+  botones que reproducen cada codigo de la matriz HTTP (400 a 504) mostrando la respuesta y su requestId.
 
 ## Entrar a Docker y consultar las tablas
 
@@ -116,7 +277,7 @@ El volumen `banking_data` conserva los datos con restart y con `docker compose d
    El estado es compartido por solicitudes dentro de una instancia app; reiniciar app
    reinicia el circuito. Los saldos persistentes no se reinician.
 
-Prueba automatizada (deja datos de demostracion):
+Prueba automatizada del taller anterior (deja datos de demostracion; usa API_KEY_ADMIN de .env):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\tests\Probar.ps1
@@ -211,6 +372,6 @@ Para volver a iniciar: `docker compose up -d`.
 Para consultar errores: `docker compose logs --tail 100 app postgres external-service`.
 
 Codigo en src/, base en db/, utilidades en scripts/, pruebas en tests/.
-Antes de entregar un ZIP, excluir .env, .git, bin, obj, .vs, logs y archivos temporales.
+Antes de entregar un ZIP, excluir .env, .git, bin, obj, .vs, logs, informe/, respaldos y archivos temporales.
 Conservar csproj, packages.lock.json, SQL, Dockerfile, Compose, scripts y backup.
 Este proyecto entrega el programa y las instrucciones; no genera el informe PDF.

@@ -23,6 +23,9 @@ services:
       context: .
       args:
         PROJECT: ExternalService
+    environment:
+      # Modo slow: responde despues del tiempo de espera de la aplicacion (3 s) para provocar 504.
+      SlowDelaySeconds: "6"
     restart: unless-stopped
   app:
     image: banking-u2-app:local
@@ -35,6 +38,11 @@ services:
     environment:
       ConnectionStrings__Banking: Host=postgres;Database=banking_system;Username=banking;Password=${POSTGRES_PASSWORD}
       ExternalServiceUrl: http://external-service:8080/
+      # ================ Laboratorio de errores: credenciales por rol leidas de .env (no del codigo) ================
+      Security__ApiKeys__Administrador: ${API_KEY_ADMIN:?Ejecute primero scripts/Preparar.ps1}
+      Security__ApiKeys__Operador: ${API_KEY_OPERADOR:?Ejecute primero scripts/Preparar.ps1}
+      Security__ApiKeys__Auditor: ${API_KEY_AUDITOR:?Ejecute primero scripts/Preparar.ps1}
+      ExternalServiceTimeoutSeconds: "3"
     depends_on:
       postgres:
         condition: service_healthy

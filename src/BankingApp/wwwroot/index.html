@@ -1,15 +1,202 @@
 <!doctype html>
 <html lang="es">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Banking · Consistencia transaccional</title><link rel="stylesheet" href="/styles.css"></head>
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Banking · Consistencia transaccional</title>
+    <link rel="stylesheet" href="/styles.css">
+</head>
+
 <body>
-<aside><a class="brand" href="#inicio"><span class="logo">B</span> banking<span class="small">U2</span></a><p class="eyebrow">ESPACIO DE TRABAJO</p><nav aria-label="Principal"><button data-page="inicio" class="active">Resumen <span>01</span></button><button data-page="clientes">Clientes <span>02</span></button><button data-page="cuentas">Cuentas <span>03</span></button><button data-page="transferencias">Transferencias <span>04</span></button><button data-page="laboratorio">Laboratorio <span>05</span></button></nav><div class="aside-bottom"><span class="dot"></span> PostgreSQL · .NET 10<p>Banking System<br>Rommel Sahid Bosquez Felix</p></div></aside>
-<main><header><div><span class="eyebrow">TALLER / CONSISTENCIA TRANSACCIONAL</span><p id="today"></p></div><label class="operator">Operador de demostración<input id="operator" value="Rommel Bosquez" maxlength="80" aria-label="Operador"></label></header>
-<div id="notice" role="status" hidden></div>
-<section id="inicio" class="page"><div class="heading"><div><p class="eyebrow">TU BANCO, EN EQUILIBRIO</p><h1>Todo conectado.<br>Todo consistente.</h1><p class="muted">Clientes, cuentas y movimientos en un mismo lugar.</p></div><button class="primary" data-goto="transferencias">Nueva transferencia ↗</button></div><div id="stats" class="stats"></div><div class="two"><article class="panel feature"><p class="eyebrow">OPERACIÓN PRINCIPAL</p><h2>Una transferencia.<br>Una sola transacción.</h2><p>El débito, el crédito y el movimiento se confirman juntos. Si algo falla, los cambios se revierten.</p><div class="flow"><span>Origen</span><b>→</b><span>Destino</span><b>→</b><span>Confirmación</span></div><button data-goto="laboratorio">Abrir laboratorio →</button></article><article class="panel"><div class="panel-title"><h2>Últimos movimientos</h2><span class="badge">En vivo al actualizar</span></div><div id="recent"></div></article></div><div class="section-title"><h2>Préstamos y pagos</h2><button id="refresh-home">Actualizar datos ↻</button></div><div class="panel table-wrap" id="loans"></div></section>
-<section id="clientes" class="page" hidden><div class="heading"><div><p class="eyebrow">GESTIÓN</p><h1>Clientes</h1><p class="muted">Registro, edición y eliminación lógica con historial conservado.</p></div><button class="primary" id="new-customer">+ Nuevo cliente</button></div><input id="search" type="search" placeholder="Buscar por nombre, correo o ciudad" aria-label="Buscar clientes"><div class="panel table-wrap" id="customers"></div></section>
-<section id="cuentas" class="page" hidden><div class="heading"><div><p class="eyebrow">SALDOS Y RELACIONES</p><h1>Cuentas</h1><p class="muted">Cada cuenta pertenece a un cliente y a una sucursal.</p></div><button id="refresh-accounts">Actualizar ↻</button></div><div class="panel table-wrap" id="accounts"></div></section>
-<section id="transferencias" class="page" hidden><div class="heading"><div><p class="eyebrow">OPERACIONES</p><h1>Transferir dinero</h1><p class="muted">Selecciona dos cuentas activas y confirma el monto.</p></div><span class="badge">Transacción PostgreSQL</span></div><div class="two"><form id="transfer-form" class="panel"><label>Cuenta de origen<select id="from" required></select></label><label>Cuenta de destino<select id="to" required></select></label><label>Monto<input id="amount" type="number" min="0.01" max="9999999999999.99" step="0.01" value="10.00" required></label><label class="check"><input id="simulate" type="checkbox"> Provocar un error después del débito (ROLLBACK)</label><button class="primary" type="submit">Confirmar transferencia →</button></form><article class="panel"><p class="eyebrow">RESULTADO DE LA OPERACIÓN</p><h2 id="transfer-state">Lista para comenzar</h2><p class="muted">Las transferencias exitosas muestran la confirmación y las reacciones de ambos observadores.</p><pre id="transfer-result">Selecciona las cuentas y envía una transferencia.</pre></article></div><div class="section-title"><h2>Historial de movimientos</h2><button id="refresh-transactions">Actualizar ↻</button></div><div class="panel table-wrap" id="transactions"></div></section>
-<section id="laboratorio" class="page" hidden><div class="heading"><div><p class="eyebrow">PRUEBAS DEL TALLER</p><h1>Laboratorio</h1><p class="muted">Escenarios reales para observar consistencia y fallos controlados.</p></div><button id="refresh-circuit">Actualizar estado ↻</button></div><div class="two"><article class="panel"><div class="panel-title"><h2>Concurrencia</h2><span class="badge">Aislamiento</span></div><p>Se crean tres cuentas de prueba. Dos solicitudes intentan transferir 80 desde el mismo saldo de 100. Una debe confirmar y otra rechazar por saldo insuficiente.</p><button class="primary" id="concurrency">Ejecutar dos operaciones simultáneas</button><pre id="concurrency-result">Los resultados aparecerán aquí.</pre></article><article class="panel"><div class="panel-title"><h2>Servicio externo</h2><span id="circuit-badge" class="badge">CLOSED</span></div><p>Haz fallar el proveedor e intenta tres transferencias. La cuarta debe ser bloqueada sin llamar al proveedor. Recupéralo, espera 10 segundos y vuelve a transferir.</p><div class="actions"><button id="fail-provider" class="danger">Provocar fallo</button><button id="recover-provider">Recuperar servicio</button></div><pre id="circuit-result"></pre><p class="muted">HALF-OPEN se ve en el historial; permite una llamada de prueba antes de volver a CLOSED.</p></article></div><article class="panel guide"><h2>Guion de demostración</h2><ol><li><strong>CRUD:</strong> crea, edita y elimina un cliente desde Clientes.</li><li><strong>COMMIT:</strong> transfiere entre dos cuentas activas y observa los saldos y los dos observadores.</li><li><strong>ROLLBACK:</strong> anota ambos saldos, marca el error simulado y confirma; los saldos y movimientos no cambian.</li><li><strong>Aislamiento:</strong> ejecuta la prueba concurrente con el proveedor recuperado y el circuito cerrado.</li><li><strong>Durabilidad:</strong> confirma una transferencia, ejecuta <code>docker compose restart app postgres</code> y consulta otra vez.</li><li><strong>Proxy y Adapter:</strong> consulta <code>docker compose logs -f app</code> para ver quién intercepta y transforma la solicitud.</li></ol></article></section>
-<footer>Banking System · Taller de consistencia transaccional <span>PostgreSQL / SOLID / ACID</span></footer></main>
-<dialog id="customer-dialog"><form id="customer-form"><div class="panel-title"><h2 id="customer-title">Nuevo cliente</h2><button type="button" id="close-dialog" aria-label="Cerrar">✕</button></div><input id="customer-id" type="hidden"><label>Nombre<input id="first-name" maxlength="50" required></label><label>Apellido<input id="last-name" maxlength="50" required></label><label>Correo electrónico<input id="email" type="email" maxlength="120" required></label><label>Ciudad<input id="city" maxlength="60" required></label><button class="primary" type="submit">Guardar cliente</button><p id="customer-error" role="alert"></p></form></dialog>
-<script src="/app.js"></script></body></html>
+    <aside><a class="brand" href="#inicio"><span class="logo">B</span> banking<span class="small">U2</span></a>
+        <p class="eyebrow">ESPACIO DE TRABAJO</p>
+        <nav aria-label="Principal"><button data-page="inicio" class="active">Resumen <span>01</span></button><button
+                data-page="clientes">Clientes <span>02</span></button><button data-page="cuentas">Cuentas
+                <span>03</span></button><button data-page="transferencias">Transferencias
+                <span>04</span></button><button data-page="laboratorio">Laboratorio <span>05</span></button></nav>
+        <div class="aside-bottom"><span class="dot"></span> PostgreSQL · .NET 10<p>Banking System<br>Rommel Sahid
+                Bosquez Felix</p>
+        </div>
+    </aside>
+    <main>
+        <header>
+            <div><span class="eyebrow">LABORATORIO / GESTIÓN DE ERRORES EN SERVICIOS</span>
+                <p id="today"></p>
+            </div><div class="header-fields"><label class="operator">Clave API (X-Api-Key)<input id="api-key" type="password"
+                    autocomplete="off" placeholder="Clave de .env" aria-label="Clave API"></label><label class="operator">Operador de demostración<input id="operator" value="Rommel Bosquez"
+                    maxlength="80" aria-label="Operador"></label></div>
+        </header>
+        <div id="notice" role="status" hidden></div>
+        <section id="inicio" class="page">
+            <div class="heading">
+                <div>
+                    <p class="eyebrow">TU BANCO, EN EQUILIBRIO</p>
+                    <h1>Todo conectado.<br>Todo consistente.</h1>
+                    <p class="muted">Clientes, cuentas y movimientos en un mismo lugar.</p>
+                </div><button class="primary" data-goto="transferencias">Nueva transferencia ↗</button>
+            </div>
+            <div id="stats" class="stats"></div>
+            <div class="two">
+                <article class="panel feature">
+                    <p class="eyebrow">OPERACIÓN PRINCIPAL</p>
+                    <h2>Una transferencia.<br>Una sola transacción.</h2>
+                    <p>El débito, el crédito y el movimiento se confirman juntos. Si algo falla, los cambios se
+                        revierten.</p>
+                    <div class="flow"><span>Origen</span><b>→</b><span>Destino</span><b>→</b><span>Confirmación</span>
+                    </div><button data-goto="laboratorio">Abrir laboratorio →</button>
+                </article>
+                <article class="panel">
+                    <div class="panel-title">
+                        <h2>Últimos movimientos</h2><span class="badge">En vivo al actualizar</span>
+                    </div>
+                    <div id="recent"></div>
+                </article>
+            </div>
+            <div class="section-title">
+                <h2>Préstamos y pagos</h2><button id="refresh-home">Actualizar datos ↻</button>
+            </div>
+            <div class="panel table-wrap" id="loans"></div>
+        </section>
+        <section id="clientes" class="page" hidden>
+            <div class="heading">
+                <div>
+                    <p class="eyebrow">GESTIÓN</p>
+                    <h1>Clientes</h1>
+                    <p class="muted">Registro, edición y eliminación lógica con historial conservado.</p>
+                </div><button class="primary" id="new-customer">+ Nuevo cliente</button>
+            </div><input id="search" type="search" placeholder="Buscar por nombre, correo o ciudad"
+                aria-label="Buscar clientes">
+            <div class="panel table-wrap" id="customers"></div>
+        </section>
+        <section id="cuentas" class="page" hidden>
+            <div class="heading">
+                <div>
+                    <p class="eyebrow">SALDOS Y RELACIONES</p>
+                    <h1>Cuentas</h1>
+                    <p class="muted">Cada cuenta pertenece a un cliente y a una sucursal.</p>
+                </div><button id="refresh-accounts">Actualizar ↻</button>
+            </div>
+            <div class="panel table-wrap" id="accounts"></div>
+        </section>
+        <section id="transferencias" class="page" hidden>
+            <div class="heading">
+                <div>
+                    <p class="eyebrow">OPERACIONES</p>
+                    <h1>Transferir dinero</h1>
+                    <p class="muted">Selecciona dos cuentas activas y confirma el monto.</p>
+                </div><span class="badge">Transacción PostgreSQL</span>
+            </div>
+            <div class="two">
+                <form id="transfer-form" class="panel"><label>Cuenta de origen<select id="from"
+                            required></select></label><label>Cuenta de destino<select id="to"
+                            required></select></label><label>Monto<input id="amount" type="number" min="0.01"
+                            max="9999999999999.99" step="0.01" value="10.00" required></label><label
+                        class="check"><input id="simulate" type="checkbox"> Provocar un error después del débito
+                        (ROLLBACK)</label><label class="check"><input id="simulate-fk" type="checkbox"> Violar una clave foránea después del débito
+                        (PostgreSQL 23503 → ROLLBACK)</label><button class="primary" type="submit">Confirmar transferencia →</button>
+                </form>
+                <article class="panel">
+                    <p class="eyebrow">RESULTADO DE LA OPERACIÓN</p>
+                    <h2 id="transfer-state">Lista para comenzar</h2>
+                    <p class="muted">Las transferencias exitosas muestran la confirmación y las reacciones de ambos
+                        observadores.</p>
+                    <pre id="transfer-result">Selecciona las cuentas y envía una transferencia.</pre>
+                </article>
+            </div>
+            <div class="section-title">
+                <h2>Historial de movimientos</h2><button id="refresh-transactions">Actualizar ↻</button>
+            </div>
+            <div class="panel table-wrap" id="transactions"></div>
+        </section>
+        <section id="laboratorio" class="page" hidden>
+            <div class="heading">
+                <div>
+                    <p class="eyebrow">PRUEBAS DEL TALLER</p>
+                    <h1>Laboratorio</h1>
+                    <p class="muted">Escenarios reales para observar consistencia y fallos controlados.</p>
+                </div><button id="refresh-circuit">Actualizar estado ↻</button>
+            </div>
+            <div class="two">
+                <article class="panel">
+                    <div class="panel-title">
+                        <h2>Concurrencia</h2><span class="badge">Aislamiento</span>
+                    </div>
+                    <p>Se crean tres cuentas de prueba. Dos solicitudes intentan transferir 80 desde el mismo saldo de
+                        100. Una debe confirmar y otra rechazar por saldo insuficiente.</p><button class="primary"
+                        id="concurrency">Ejecutar dos operaciones simultáneas</button>
+                    <pre id="concurrency-result">Los resultados aparecerán aquí.</pre>
+                </article>
+                <article class="panel">
+                    <div class="panel-title">
+                        <h2>Servicio externo</h2><span id="circuit-badge" class="badge">CLOSED</span>
+                    </div>
+                    <p>Haz fallar el proveedor e intenta tres transferencias. La cuarta debe ser bloqueada sin llamar al
+                        proveedor. Recupéralo, espera 10 segundos y vuelve a transferir.</p>
+                    <div class="actions"><select id="provider-mode" aria-label="Modo de fallo del proveedor">
+                            <option value="fail">fail · 503 indisponible</option>
+                            <option value="invalid">invalid · 502 respuesta corrupta</option>
+                            <option value="error">error · 500 del proveedor → 502</option>
+                            <option value="slow">slow · 504 tiempo agotado</option>
+                        </select><button id="fail-provider" class="danger">Provocar fallo</button><button
+                            id="recover-provider">Recuperar servicio</button><button id="reset-circuit">Reiniciar circuito</button></div>
+                    <pre id="circuit-result"></pre>
+                    <p class="muted">HALF-OPEN se ve en el historial; permite una llamada de prueba antes de volver a
+                        CLOSED.</p>
+                </article>
+            </div>
+            <article class="panel">
+                <div class="panel-title">
+                    <h2>Gestión de errores · matriz HTTP</h2><span class="badge">Formato uniforme + requestId</span>
+                </div>
+                <p>Cada botón envía una solicitud real y muestra la respuesta de error. Use la clave del
+                    Administrador arriba; para 403 escriba la clave del Auditor aquí.</p>
+                <label>Clave del Auditor (solo escenario 403)<input id="auditor-key" type="password" autocomplete="off"></label>
+                <div class="actions">
+                    <button data-scenario="400">400 Validación</button><button data-scenario="401">401 Sin credenciales</button>
+                    <button data-scenario="403">403 Sin permisos</button><button data-scenario="404">404 No existe</button>
+                    <button data-scenario="409">409 Correo duplicado</button><button data-scenario="429">429 Límite</button>
+                    <button data-scenario="500" class="danger">500 Error inesperado</button><button data-scenario="502">502 Respuesta inválida</button>
+                    <button data-scenario="503">503 No disponible</button><button data-scenario="504">504 Tiempo agotado</button>
+                </div>
+                <h2 id="scenario-state">Seleccione un escenario</h2>
+                <pre id="scenario-result">La respuesta HTTP aparecerá aquí.</pre>
+                <p class="muted">Busque el requestId en <code>docker compose logs app</code> para ver el detalle técnico
+                    registrado del mismo fallo.</p>
+            </article>
+            <article class="panel guide">
+                <h2>Guion de demostración</h2>
+                <ol>
+                    <li><strong>CRUD:</strong> crea, edita y elimina un cliente desde Clientes.</li>
+                    <li><strong>COMMIT:</strong> transfiere entre dos cuentas activas y observa los saldos y los dos
+                        observadores.</li>
+                    <li><strong>ROLLBACK:</strong> anota ambos saldos, marca el error simulado y confirma; los saldos y
+                        movimientos no cambian.</li>
+                    <li><strong>Aislamiento:</strong> ejecuta la prueba concurrente con el proveedor recuperado y el
+                        circuito cerrado.</li>
+                    <li><strong>Durabilidad:</strong> confirma una transferencia, ejecuta
+                        <code>docker compose restart app postgres</code> y consulta otra vez.
+                    </li>
+                    <li><strong>Proxy y Adapter:</strong> consulta <code>docker compose logs -f app</code> para ver
+                        quién intercepta y transforma la solicitud.</li>
+                </ol>
+            </article>
+        </section>
+        <footer>Banking System · Taller de consistencia transaccional <span>PostgreSQL / SOLID / ACID</span></footer>
+    </main>
+    <dialog id="customer-dialog">
+        <form id="customer-form">
+            <div class="panel-title">
+                <h2 id="customer-title">Nuevo cliente</h2><button type="button" id="close-dialog"
+                    aria-label="Cerrar">✕</button>
+            </div><input id="customer-id" type="hidden"><label>Nombre<input id="first-name" maxlength="50"
+                    required></label><label>Apellido<input id="last-name" maxlength="50" required></label><label>Correo
+                electrónico<input id="email" type="email" maxlength="120" required></label><label>Ciudad<input id="city"
+                    maxlength="60" required></label><button class="primary" type="submit">Guardar cliente</button>
+            <p id="customer-error" role="alert"></p>
+        </form>
+    </dialog>
+    <script src="/app.js"></script>
+</body>
+
+</html>
